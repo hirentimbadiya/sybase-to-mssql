@@ -1,0 +1,66 @@
+services:
+  sybase:
+    image: datagrip/sybase:16.0
+    container_name: sybase
+    platform: linux/amd64
+    environment:
+      - SYBASE_USER=sa
+      - SYBASE_PASSWORD=${SYBASE_SA_PASSWORD:-myPassword}
+    ports:
+      - "5001:5000" # optional; sync-api uses docker network, not this port
+    volumes:
+      - sybase_data:/opt/sybase
+    restart: unless-stopped
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: mssql
+    platform: linux/amd64
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_PID=Developer
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD}
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+    restart: unless-stopped
+
+  sync-api:
+    build:
+      context: ./sync-api
+    image: sybase-mssql-sync-poc-sync-api:local
+    container_name: sync-api
+    platform: linux/amd64
+    depends_on:
+      - sybase
+      - mssql
+    environment:
+      - SYBASE_HOST=sybase
+      - SYBASE_PORT=5000
+      - SYBASE_USER=sa
+      - SYBASE_PASSWORD=${SYBASE_SA_PASSWORD:-myPassword}
+      - SYBASE_DB=srcdb
+
+      - MSSQL_HOST=mssql
+      - MSSQL_PORT=1433
+      - MSSQL_USER=sa
+      - MSSQL_PASSWORD=${MSSQL_SA_PASSWORD}
+      - MSSQL_DB=destdb
+
+      - SYNC_INTERVAL_SECONDS=10
+      - SYNC_BATCH_SIZE=500
+
+      # bootstrap behavior
+      - BOOTSTRAP_TIMEOUT_SECONDS=420
+    volumes:
+      - ./sybase/init:/init/sybase:ro
+      - ./mssql/init:/init/mssql:ro
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+    ports:
+      - "8080:8000"
+    restart: unless-stopped
+
+volumes:
+  mssql_data:
+  sybase_data:
